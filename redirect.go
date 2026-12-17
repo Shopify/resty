@@ -131,6 +131,14 @@ func getHostname(host string) (hostname string) {
 	return
 }
 
+type headerAuthorizationKeyContextKey struct{}
+
+func applyDefaultRedirectPolicy(req *http.Request, via []*http.Request) {
+	if len(via) > 0 {
+		checkHostAndAddHeaders(req, via[0])
+	}
+}
+
 // By default, Golang will not redirect request headers.
 // After reading through the various discussion comments from the thread -
 // https://github.com/golang/go/issues/4800
@@ -156,6 +164,9 @@ func checkHostAndAddHeaders(cur *http.Request, pre *http.Request) {
 			if isSanitizeHeader(key) {
 				cur.Header.Del(key)
 			}
+		}
+		if key, ok := pre.Context().Value(headerAuthorizationKeyContextKey{}).(string); ok {
+			cur.Header.Del(key)
 		}
 	}
 }

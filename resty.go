@@ -7,6 +7,7 @@
 package resty // import "resty.dev/v3"
 
 import (
+	"errors"
 	"math"
 	"net"
 	"net/http"
@@ -161,6 +162,18 @@ func createCookieJar() *cookiejar.Jar {
 }
 
 func createClient(hc *http.Client) *Client {
+	checkRedirect := hc.CheckRedirect
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		applyDefaultRedirectPolicy(req, via)
+		if checkRedirect != nil {
+			return checkRedirect(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+
 	c := &Client{ // not setting language default values
 		lock:                     &sync.RWMutex{},
 		queryParams:              url.Values{},
