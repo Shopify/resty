@@ -1342,6 +1342,7 @@ func (c *Client) SetRedirectPolicy(policies ...RedirectPolicy) *Client {
 	c.lock.Lock()
 	defer c.lock.Unlock()
 	c.httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		applyDefaultRedirectPolicy(req, via)
 		for _, p := range policies {
 			if err := p.Apply(req, via); err != nil {
 				return err

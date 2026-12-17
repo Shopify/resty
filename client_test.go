@@ -138,6 +138,74 @@ func TestClientRedirectPolicy(t *testing.T) {
 	assertEqual(t, `<a href="/redirect-2">Temporary Redirect</a>.`, res.String())
 }
 
+func TestClientDefaultRedirectStripsCustomAuthorizationHeader(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		headerName      string
+		requestOverride bool
+	}{
+		{name: "client header", headerName: "X-Corp-Access"},
+		{
+			name:            "request header overrides client header",
+			headerName:      "X-Request-Credential",
+			requestOverride: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := make(chan string, 1)
+			attacker := createTestServer(func(w http.ResponseWriter, r *http.Request) {
+				got <- r.Header.Get(tc.headerName)
+				w.WriteHeader(http.StatusOK)
+			})
+			defer attacker.Close()
+			attackerURL := strings.Replace(attacker.URL, "127.0.0.1", "localhost", 1)
+
+			origin := createTestServer(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, attackerURL+"/collect", http.StatusFound)
+			})
+			defer origin.Close()
+
+			c := dcnl().SetAuthToken("CLIENT-SECRET")
+			if tc.requestOverride {
+				c.SetHeaderAuthorizationKey("X-Client-Credential")
+			} else {
+				c.SetHeaderAuthorizationKey(tc.headerName)
+			}
+			defer c.Close()
+			r := c.R()
+			if tc.requestOverride {
+				r.SetHeaderAuthorizationKey(tc.headerName)
+			}
+
+			_, err := r.Get(origin.URL)
+			assertNil(t, err)
+			assertEqual(t, "", <-got)
+		})
+	}
+}
+
+func TestClientDefaultRedirectPreservesCustomAuthorizationHeaderOnSameHost(t *testing.T) {
+	got := make(chan string, 1)
+	ts := createTestServer(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, "/target", http.StatusFound)
+			return
+		}
+		got <- r.Header.Get("X-Corp-Access")
+		w.WriteHeader(http.StatusOK)
+	})
+	defer ts.Close()
+
+	c := dcnl().
+		SetHeaderAuthorizationKey("X-Corp-Access").
+		SetAuthToken("CLIENT-SECRET")
+	defer c.Close()
+
+	_, err := c.R().Get(ts.URL + "/start")
+	assertNil(t, err)
+	assertEqual(t, "Bearer CLIENT-SECRET", <-got)
+}
+
 func TestRedirectHeaderStripSensitivePolicy(t *testing.T) {
 	t.Run("apply default and custom headers", func(t *testing.T) {
 		req, err := http.NewRequest(http.MethodGet, "https://example.com", nil)

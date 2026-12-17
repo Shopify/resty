@@ -283,6 +283,11 @@ func addCredentials(c *Client, r *Request) error {
 	// Build the token Auth header
 	if !isStringEmpty(r.AuthToken) {
 		credentialsAdded = true
+		r.RawRequest = r.RawRequest.WithContext(context.WithValue(
+			r.RawRequest.Context(),
+			headerAuthorizationKeyContextKey{},
+			r.HeaderAuthorizationKey,
+		))
 		r.RawRequest.Header.Set(r.HeaderAuthorizationKey, strings.TrimSpace(r.AuthScheme+" "+r.AuthToken))
 	}
 
